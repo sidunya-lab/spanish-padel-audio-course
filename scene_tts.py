@@ -4,10 +4,10 @@
 русских фраз. Вместо запроса на каждую фразу мы отправляем «сцену» — 10–15 соседних
 русских фраз за один запрос, а затем режем получившееся аудио обратно на фразы.
 
-Как режем: faster-whisper даёт отметки времени слов; ожидаемые слова сопоставляются
-с распознанными (difflib), границы фраз ставятся в самой тихой точке между последним
-словом одной фразы и первым словом следующей. Каждый кусок затем проходит обычную
-ASR-проверку сборщика; неудачные фразы уходят в повторную сцену.
+Как режем: сопоставляем слова faster-whisper с текстом и привязываем их к реальным
+участкам речи в WAV. Начало и конец каждой фразы независимы, чтобы пропустить лишние
+вставки между фразами. Затем сборщик проверяет каждую фразу распознаванием речи.
+Неудачные фразы уходят в повторную сцену.
 
 Счётчик запросов хранится в файле quota_state.json и сбрасывается по тихоокеанскому
 времени (как у Google), поэтому прерванную сборку можно просто запустить снова: готовые
@@ -19,7 +19,6 @@ import datetime as _dt
 import difflib
 import json
 import re
-import subprocess
 import wave
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -33,6 +32,10 @@ DAILY_BUDGET_DEFAULT = 90        # запас от лимита 100 в сутк�
 SCENE_PREAMBLE = ""              # при необходимости: короткая инструкция по стилю (проверяется на тесте)
 DEBUG_DIR: Optional[Path] = None
 SCENE_SEPARATOR = "\n\n"         # пустая строка между фразами даёт естественную паузу
+FRAME_SECONDS = 0.010
+MIN_PAUSE_FRAMES = 12
+MIN_VOICED_FRAMES = 4
+TRIM_DB = -45
 
 
 class QuotaStop(RuntimeError):
@@ -151,28 +154,80 @@ def _fuzzy_align(exp: List[str], rec: List[str]) -> Dict[int, int]:
 
 def _read_wav_mono(path: Path) -> Tuple[np.ndarray, int]:
     with wave.open(str(path), "rb") as wf:
+        if wf.getsampwidth() != 2:
+            raise ValueError("Сцена должна быть в формате PCM 16 бит")
         rate = wf.getframerate()
         raw = wf.readframes(wf.getnframes())
         ch = wf.getnchannels()
-    arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    arr = np.frombuffer(raw, dtype="<i2")
     if ch > 1:
-        arr = arr.reshape(-1, ch).mean(axis=1)
+        arr = arr.reshape(-1, ch).mean(axis=1).round().astype("<i2")
     return arr, rate
 
 
-def _quietest_point(samples: np.ndarray, rate: int, t0: float, t1: float) -> float:
-    """Время самой тихой точки (окно 20 мс) в интервале [t0, t1]."""
-    a, b = int(max(0, t0) * rate), int(min(len(samples) / rate, t1) * rate)
-    if b - a < 2:
-        return (t0 + t1) / 2
-    win = max(1, int(0.02 * rate))
-    seg = np.abs(samples[a:b])
-    if len(seg) <= win:
-        return (t0 + t1) / 2
-    kernel = np.ones(win) / win
-    env = np.convolve(seg, kernel, mode="valid")
-    idx = int(np.argmin(env)) + win // 2
-    return (a + idx) / rate
+# Границы в отсчётах PCM, правая граница не включается.
+Span = Tuple[int, int]
+
+
+def _speech_regions(samples: np.ndarray, rate: int) -> List[Span]:
+    """Объединяем звучащие окна по 10 мс, сохраняя короткие паузы внутри слов."""
+    frame = max(1, round(FRAME_SECONDS * rate))
+    pcm = np.pad(samples.astype(np.float32), (0, -len(samples) % frame))
+    rms = np.sqrt(np.mean(pcm.reshape(-1, frame) ** 2, axis=1))
+    voiced = np.flatnonzero(rms >= 32768 * 10 ** (TRIM_DB / 20))
+    if not voiced.size:
+        return []
+    # Разделяем по тишине от 120 мс. Одиночные щелчки не считаем речью.
+    groups = np.split(voiced, np.flatnonzero(np.diff(voiced) > MIN_PAUSE_FRAMES) + 1)
+    return [
+        (int(g[0]) * frame, min(len(samples), int(g[-1] + 1) * frame))
+        for g in groups if len(g) >= MIN_VOICED_FRAMES
+    ]
+
+
+def _phrase_spans(
+    phrases: List[str],
+    rec: List[Tuple[str, float, float]],
+    regions: List[Span],
+    rate: int,
+) -> List[Optional[Span]]:
+    """Ищем первый и последний речевой участок каждой фразы независимо."""
+    words = [_norm_words(ph) for ph in phrases]
+    exp = [(w, i) for i, tokens in enumerate(words) for w in tokens]
+    pairs = _fuzzy_align([w for w, _ in exp], [w for w, _, _ in rec])
+    hits: List[List[int]] = [[] for _ in phrases]
+    for ei, rj in sorted(pairs.items()):
+        _, i = exp[ei]
+        _, start, end = rec[rj]
+        a, b = round(start * rate), round(end * rate)
+        # Whisper часто растягивает слово через всю паузу вплоть до начала
+        # следующего. Привязываем его к участку с наибольшим пересечением.
+        overlap = [min(b, hi) - max(a, lo) for lo, hi in regions]
+        if overlap and max(overlap) > 0:
+            hits[i].append(int(np.argmax(overlap)))
+
+    # Если ASR пропустил короткую связку, допустим только один однозначный
+    # участок между двумя опознанными фразами. Сам кусок ещё проверит ASR.
+    for i in range(1, len(phrases) - 1):
+        if not hits[i] and 1 <= len(words[i]) <= 2 and hits[i - 1] and hits[i + 1]:
+            left, right = max(hits[i - 1]), min(hits[i + 1])
+            if right == left + 2:
+                hits[i] = [left + 1]
+
+    # При пересечении отвергаем обе фразы. Не присоединяем к соседям ни
+    # неразделимые фразы, ни постороннюю речь между известными диапазонами.
+    spans: List[Optional[Span]] = [None] * len(phrases)
+    for i, indices in enumerate(hits):
+        # Требуем привязку хотя бы половины слов фразы.
+        if not indices or 2 * len(indices) < len(words[i]):
+            continue
+        lo, hi = min(indices), max(indices)
+        if any(other and max(other) >= lo for other in hits[:i]):
+            continue
+        if any(other and min(other) <= hi for other in hits[i + 1:]):
+            continue
+        spans[i] = (regions[lo][0], regions[hi][1])
+    return spans
 
 
 def split_scene_by_alignment(
@@ -181,55 +236,30 @@ def split_scene_by_alignment(
     whisper_model,
     out_wavs: List[Path],
 ) -> List[bool]:
-    """Режет scene_wav на len(phrases) файлов. Возвращает флаги «граница найдена надёжно»."""
-    n = len(phrases)
-    seg_iter, _ = whisper_model.transcribe(str(scene_wav), language="ru", beam_size=3, word_timestamps=True)
-    rec: List[Tuple[str, float, float]] = []
-    for s in seg_iter:
-        for w in (s.words or []):
-            for tok in _norm_words(w.word):
-                rec.append((tok, float(w.start), float(w.end)))
-
-    exp: List[Tuple[str, int]] = []   # (слово, номер фразы)
-    for i, ph in enumerate(phrases):
-        for tok in _norm_words(ph):
-            exp.append((tok, i))
-
-    pairs = _fuzzy_align([w for w, _ in exp], [w for w, _, _ in rec])
-    first_start: Dict[int, float] = {}
-    last_end: Dict[int, float] = {}
-    for ei, rj in sorted(pairs.items()):
-        ph_i = exp[ei][1]
-        _, ws, we = rec[rj]
-        if ph_i not in first_start:
-            first_start[ph_i] = ws
-        last_end[ph_i] = we
-
+    """Пишет только разделимые фразы. Флаги нарезки не заменяют ASR каждого куска."""
+    if len(phrases) != len(out_wavs):
+        raise ValueError("Для каждой фразы нужен один выходной путь")
     samples, rate = _read_wav_mono(scene_wav)
-    total = len(samples) / rate
-    ok = [True] * n
-    bounds: List[float] = [0.0]
-    for i in range(n - 1):
-        if i in last_end and (i + 1) in first_start and first_start[i + 1] > last_end[i]:
-            cut = _quietest_point(samples, rate, last_end[i], first_start[i + 1])
-        else:
-            ok[i] = ok[i + 1] = False
-            cut = bounds[-1]  # граница не найдена: фразы вокруг неё будут перезапрошены
-        bounds.append(max(cut, bounds[-1]))
-    bounds.append(total)
-
-    pad = 0.04
-    for i in range(n):
-        a = max(0.0, bounds[i] - (0 if i == 0 else pad))
-        b = min(total, bounds[i + 1] + (0 if i == n - 1 else pad))
-        if b - a < 0.15:
-            ok[i] = False
+    regions = _speech_regions(samples, rate)
+    if not phrases or not regions:
+        return [False] * len(phrases)
+    seg_iter, _ = whisper_model.transcribe(str(scene_wav), language="ru", beam_size=3, word_timestamps=True)
+    rec = [
+        (tok, float(w.start), float(w.end))
+        for s in seg_iter for w in (s.words or []) for tok in _norm_words(w.word)
+    ]
+    spans = _phrase_spans(phrases, rec, regions, rate)
+    pad = round(FRAME_SECONDS * rate)  # по одному тихому окну для краёв согласных
+    ok = []
+    for path, span in zip(out_wavs, spans):
+        if span is None or span[1] - span[0] < 0.15 * rate:
+            ok.append(False)
             continue
-        subprocess.run(
-            ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(scene_wav),
-             "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-ac", "1", "-c:a", "pcm_s16le", str(out_wavs[i])],
-            check=True,
-        )
+        a, b = span
+        with wave.open(str(path), "wb") as wf:
+            wf.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+            wf.writeframes(samples[max(0, a - pad):b + pad].tobytes())
+        ok.append(True)
     return ok
 
 
@@ -257,7 +287,7 @@ def synth_ru_scenes(
     *,
     cache_path_for: Callable[[str], Tuple[Path, Path]],   # text -> (raw_wav, trimmed_wav)
     synth_scene: Callable[[str, Path], None],             # (text, out_wav) — один запрос к Gemini TTS
-    trim: Callable[[Path, Path], float],
+    trim: Optional[Callable[[Path, Path], float]] = None,
     verifier,
     counter: QuotaCounter,
     scene_size: int = SCENE_SIZE_DEFAULT,
@@ -286,12 +316,20 @@ def synth_ru_scenes(
                 _sh.copyfile(scene_wav, DEBUG_DIR / f"scene_r{rnd}_{si}.wav")
                 (DEBUG_DIR / f"scene_r{rnd}_{si}.json").write_text(json.dumps({"phrases": scene, "cut_ok": ok_flags}, ensure_ascii=False, indent=1), encoding="utf-8")
             for phrase, part, ok_cut in zip(scene, parts, ok_flags):
-                raw, trimmed = cache_path_for(phrase)
+                _, trimmed = cache_path_for(phrase)
                 good = False
                 if ok_cut:
-                    trim(part, trimmed)
-                    good, rec_txt, p_rec, s_rat = verifier.verify_ru(trimmed, phrase)
-                    if not good:
+                    # Уже обрезано по −45 дБ с запасом на согласные. Повторный
+                    # silenceremove откусывает начало и конец коротких слов.
+                    candidate = part
+                    if trim is not None:
+                        candidate = part.with_suffix(".trim.wav")
+                        trim(part, candidate)
+                    good, rec_txt, p_rec, s_rat = verifier.verify_ru(candidate, phrase)
+                    if good:
+                        candidate.replace(trimmed)
+                    else:
+                        candidate.unlink(missing_ok=True)
                         flagged[phrase] = f"recall={p_rec:.2f} sim={s_rat:.2f} asr={rec_txt!r}"
                         log(f"[SCENES]   ASR-отказ: {phrase!r} -> {rec_txt!r}")
                 if not ok_cut:
@@ -299,7 +337,6 @@ def synth_ru_scenes(
                 if good:
                     flagged.pop(phrase, None)
                 else:
-                    trimmed.unlink(missing_ok=True)
                     next_pending.append(phrase)
                 part.unlink(missing_ok=True)
             scene_wav.unlink(missing_ok=True)

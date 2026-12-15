@@ -706,8 +706,16 @@ class ASRVerifier:
         segments, _ = self.model.transcribe(str(wav_path), language="ru", beam_size=3)
         rec_text = " ".join(s.text for s in segments).strip()
         p_rec, s_rat = score_asr_match(expected_text, rec_text)
-        # Для очень коротких фраз (2–3 слова) смягчаем порог на числительных
-        passed = (p_rec >= 0.87 and s_rat >= 0.80) or (len(expected_text.split()) <= 3 and p_rec >= 0.66)
+        passed = p_rec >= 0.87 and s_rat >= 0.80
+        expected = normalize_words_for_asr(expected_text)
+        if len(expected) <= 3:
+            # Совпадения начала «Слово» недостаточно для «Слово канче».
+            # Разрешаем разное деление на слова только при совпадении всех букв.
+            recognized = normalize_words_for_asr(rec_text)
+            passed = bool(expected) and (
+                (passed and len(expected) == len(recognized))
+                or "".join(expected) == "".join(recognized)
+            )
         return passed, rec_text, p_rec, s_rat
 
 
@@ -1022,8 +1030,8 @@ def run_pipeline(args: argparse.Namespace) -> None:
     counter = None
     if not args.mock_tts:
         import scene_tts
-        if os.environ.get('SCENE_DEBUG'):
-            scene_tts.DEBUG_DIR = base_dir / 'scene_debug'
+        # Сохранённые в git контрольные сцены нельзя перезаписывать при отладке.
+        scene_tts.DEBUG_DIR = cache_dir / "scene_debug" if os.environ.get("SCENE_DEBUG") else None
         counter = scene_tts.QuotaCounter(base_dir / "quota_state.json", args.daily_budget)
         if not args.no_scenes and verifier.model is not None:
             ru_todo: List[str] = []
@@ -1044,7 +1052,6 @@ def run_pipeline(args: argparse.Namespace) -> None:
                         ru_todo,
                         cache_path_for=_paths,
                         synth_scene=lambda text, out: synth_gemini_tts(text, args.ru_voice, "+0%", out, DEFAULT_GEMINI_MODELS),
-                        trim=trim_silence_wav,
                         verifier=verifier,
                         counter=counter,
                         scene_size=args.scene_size,
