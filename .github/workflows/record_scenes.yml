@@ -6,11 +6,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: course-voice
+  group: course-batch-final8
   cancel-in-progress: false
 jobs:
   record:
-    if: github.run_attempt == '1' && github.event.head_commit.message == 'Record approved Charon scenes 088 through 088 ident'
+    if: github.run_attempt == '1' && github.event.head_commit.message == 'Record approved Charon batch final8'
     runs-on: ubuntu-latest
     timeout-minutes: 175
     steps:
@@ -50,20 +50,20 @@ jobs:
           -----END CERTIFICATE-----
           EOF
           openssl x509 -in recipient.crt -noout -checkend 0
-      - name: Record scenes 88 to 88 once
-        id: take88
+      - name: Submit approved batch once and check status
+        id: take0
         env:
           GEMINI_API_KEY: ${{ secrets.GPTSPANISH || secrets.GEMINI_API_KEY }}
-        run: python3 -I record_scenes.py 88 89
+        run: python3 -I record_batch.py
       - name: Seal recordings for private review
-        if: always() && steps.take88.outcome != 'skipped' && hashFiles('take/*.wav') != ''
+        if: always() && steps.take0.outcome != 'skipped' && hashFiles('take/*') != ''
         run: |
-          tar cf - -C take . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out voice88.cms recipient.crt
+          tar cf - -C take . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out voicefinal8.cms recipient.crt
           rm -r take
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('voice88.cms') != ''
+        if: always() && hashFiles('voicefinal8.cms') != ''
         with:
-          name: voice88
-          path: voice88.cms
+          name: voicefinal8
+          path: voicefinal8.cms
           compression-level: 0
           retention-days: 3
