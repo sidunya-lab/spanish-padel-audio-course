@@ -28,6 +28,9 @@ def run(first, end):
     out.mkdir(exist_ok=False)
     for i in range(first,end):
         prompt = '\n\n'.join(scenes[i])
+        # Pronunciation for the shared ident. Display the original spelling.
+        if i == 0:
+            prompt = 'Испанский для па́дэла.\n\nСделано для Па́дэл Амбассадо́ра.'
         if len(prompt.encode()) > 4000:
             raise SystemExit('Text too long')
         body = json.dumps({"contents":[{"parts":[{"text":prompt}]}],
