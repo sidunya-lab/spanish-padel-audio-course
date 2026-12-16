@@ -41,6 +41,16 @@ class AssemblyTests(unittest.TestCase):
                 item.clips = [(s, clip) for s, _ in [*intro, task, intro[0]]]
                 result = av.assemble(item, folder)
                 self.assertEqual(len(result["windows"]), 1)
+                # Each video cue must land on the same PCM clock as the audio.
+                times = result["segment_frames"]
+                self.assertEqual(len(times), len(item.clips))
+                for start, end in times:
+                    self.assertTrue(0 <= start < end <= result["frames"])
+                for (s, _), (_, end), (start, _) in zip(item.clips, times, times[1:]):
+                    self.assertGreaterEqual(start, end)
+                    if s.pause_after != "e":
+                        self.assertEqual(start - end, round(s.pause_after * bc.SAMPLE_RATE))
+                self.assertEqual(times[-2][1], round(result["windows"][0] * bc.SAMPLE_RATE))
                 records.append(result)
             full = av.combine(records, folder, folder, False)
             self.assertEqual(full["chapters"], 2)

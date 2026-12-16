@@ -93,7 +93,7 @@ def checked_clip(path: Path, meter: pyln.Meter, target: float):
     return clip.astype("<f4"), before, after
 
 
-def mix(plan: Plan, raw: Path):
+def mix(plan: Plan, raw: Path, timing=None):
     """Возвращает длительность в отсчётах и позиции окон ответа."""
     meter = pyln.Meter(RATE, block_size=.2)
     expected = []
@@ -107,6 +107,8 @@ def mix(plan: Plan, raw: Path):
                 dest.write(bytes(4 * silence))
                 cursor += silence
             dest.write(samples.tobytes())
+            if timing is not None:
+                timing.append([cursor + int(left), cursor + len(samples) - int(right)])
             cursor += len(samples)
             duration = (len(samples) - left - right) / RATE
             if plan.shadow:
@@ -171,7 +173,8 @@ def assemble(plan, tmp):
     raw = tmp / f"{plan.number}.f32"
     wav = tmp / f"{plan.number}.wav"
     draft = tmp / f"{plan.number}.mp3"
-    frames, expected = mix(plan, raw)
+    timing = []
+    frames, expected = mix(plan, raw, timing)
     source = ["-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", raw]
     # Два прохода с постоянным усилением. Финальный лимитер работает при 4x.
     initial, _, gaps = measure(source)
@@ -207,7 +210,7 @@ def assemble(plan, tmp):
     draft.replace(plan.path)
     print(f"{plan.title} — {bc.format_hms(frames/RATE)}, {level} LUFS, {peak} dBTP", flush=True)
     return dict(title=plan.title, filename=plan.path.name, segments=len(plan.clips), frames=frames,
-                lufs=level, peak=peak, windows=expected, wav=wav.name)
+                lufs=level, peak=peak, windows=expected, wav=wav.name, segment_frames=timing)
 
 
 def combine(records, tmp, out, shadow):

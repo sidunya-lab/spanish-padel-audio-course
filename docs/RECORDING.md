@@ -1,5 +1,17 @@
 # Запись «Испанский для падела»
 
+## Готовый выпуск 16 декабря
+
+Для повторного монтажа распакуйте личный архив `Padel_Studio.zip` рядом с каталогом проекта и при наличии `sha256sum` проверьте `sha256sum -c SHA256SUMS` из каталога распаковки. Выполните из каталога проекта команды ниже после установки зависимостей. Папки с проверенными WAV, фоном и итоговыми файлами в Git не добавляйте.
+
+```sh
+python assemble_verified.py --cache-dir ../release_cache --out-dir dist_audio_v4
+python assemble_verified.py --cache-dir ../release_cache --out-dir dist_audio_v4 --shadow-only
+python -m youtube.render --cache-dir ../release_cache --background ../bg.yuv --check-only
+```
+
+В отчёте `segment_frames` хранит для каждой реплики пару целочисленных позиций начала и конца речи в отсчётах моно PCM при 24 кГц. Для перевода в секунды разделите каждую позицию на 24 000. [Монтаж видеоуроков](../youtube/README.md) использует тот же отсчёт времени.
+
 ## Проверка без синтеза
 
 Используйте Python 3.11 или 3.12, FFmpeg с libmp3lame и FFprobe. Установите зависимости из `requirements.txt`. Из корня проекта выполните следующие команды.

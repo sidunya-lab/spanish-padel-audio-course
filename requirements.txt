@@ -6,3 +6,6 @@ faster-whisper>=1.1.0
 numpy>=1.23
 # faster-whisper 1.2.1 uses av.open(metadata_errors=...), removed in PyAV 19.
 av>=11,<19
+
+# Offline YouTube card layout.
+Pillow>=9.2
