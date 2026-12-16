@@ -6,11 +6,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: course-batch-lines3
+  group: course-batch-lines4
   cancel-in-progress: false
 jobs:
   record:
-    if: github.run_attempt == '1' && github.event.head_commit.message == 'Record approved Charon batch lines3'
+    if: github.run_attempt == '1' && github.event.head_commit.message == 'Record approved Charon batch lines4'
     runs-on: ubuntu-latest
     timeout-minutes: 175
     steps:
@@ -58,12 +58,12 @@ jobs:
       - name: Seal recordings for private review
         if: always() && steps.take0.outcome != 'skipped' && hashFiles('take/*') != ''
         run: |
-          tar cf - -C take . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out voicelines3.cms recipient.crt
+          tar cf - -C take . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out voicelines4.cms recipient.crt
           rm -r take
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('voicelines3.cms') != ''
+        if: always() && hashFiles('voicelines4.cms') != ''
         with:
-          name: voicelines3
-          path: voicelines3.cms
+          name: voicelines4
+          path: voicelines4.cms
           compression-level: 0
           retention-days: 3
