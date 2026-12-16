@@ -1,0 +1,69 @@
+name: Record approved voice batch
+on:
+  push:
+    branches: [fix/ru-scene-splitting]
+    paths: ['.github/workflows/record_scenes.yml']
+permissions:
+  contents: read
+concurrency:
+  group: course-voice
+  cancel-in-progress: false
+jobs:
+  record:
+    if: github.run_attempt == '1' && github.event.head_commit.message == 'Record approved Charon scenes 000 through 000'
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare a fixed course plan without credentials
+        run: |
+          python3 -m venv env
+          env/bin/python -m pip install --quiet numpy
+          env/bin/python prepare_course.py --manifest cache_wav/scenes.json
+          cat > recipient.crt <<'EOF'
+          -----BEGIN CERTIFICATE-----
+          MIIEJzCCAo+gAwIBAgIUdek/NJlaU93fT0LOVQD+8InOaB0wDQYJKoZIhvcNAQEL
+          BQAwIzEhMB8GA1UEAwwYUGFkZWwgY291cnNlIGxvY2FsIGF1ZGlvMB4XDTI2MTIx
+          NjAwNDgxNVoXDTI2MTIyNjAwNDgxNVowIzEhMB8GA1UEAwwYUGFkZWwgY291cnNl
+          IGxvY2FsIGF1ZGlvMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuKDB
+          BBaMkISYcfCOinCek3+GhnREDZ5nLXdne07hKgEKlOHWftd52GWex8xhCx4cGEo2
+          tkJq0m3A++z5DYJprOAW63IiO+zfDj/aA+4FM2ggU8q3dzHsNf7Sqz6Z1E5w2g2n
+          l1tEDIFU5iPHYZStyVfxIBb0PSIuzyZvbTGX2RcE9HrY910G2ozI/M9d98OOxsHV
+          C9UcppWVqz4Zr+FQIjwRg7/3gveSnBbWuknirOrSGxPUc6s747AzyuaiUaNpVSVB
+          Y3x5U8reOEwcygf3kU+evn75B75fN8O1zTcSkPuGs5rdX6WKKehxjubfAgXuAJgJ
+          l9GEtGd+Hl1nHM1OTaZhpLwL6wYm08DhZLXlc5xM3dPwTDdGNdARgxWEcbhoWntG
+          Rxbe5s26ez3R4xnbcpmfv1A8hg1NNsPGLgWwea4I0m/VdLXeKaEUA97C4h94Yl7a
+          MsnW9YjqkGhcyzdcFLkuamdR/fFBykMnvfOQu4Ualn9am7RLilmVXLpEN37jAgMB
+          AAGjUzBRMB0GA1UdDgQWBBTFtbWEMfvVH1fMoHyLM3DmpsARADAfBgNVHSMEGDAW
+          gBTFtbWEMfvVH1fMoHyLM3DmpsARADAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3
+          DQEBCwUAA4IBgQBR90mZOwPieIi3d2zk3xZ58kjhPoV4oMvPgCtMDuGDqxlvm9cS
+          YdkVW6ClYewpeEh4Tpsx1xRn2BKVKhiEE9TagrlryfYCwyZdXDo7G8DbpphC57Cy
+          g/MDOdTrHz2DRL/qLaLFYq+0ifDFK67/RW7WaJ9ApATr1CGo9/Q/GVNZ7zxKS4sY
+          9/y7ZDTyPJU5RhtsQfXicZKlijm3kFva2SeQio2SS02xmYbLN5fV49lw8scdOA0Y
+          UmgbYkxY71MAQjYVftMprgAhxooWQVyG6B8R0RoOE4TPiEbigR8DxgkNc3p/aNA3
+          dgIPO6EAewkz5pE4f2g9uQfmjP4bM9sdazh45hA8R46dK+Smv/wHkvGo23KAHPv3
+          WfBol5MUuQFDD6vFg9Hc4rwI3uxt/BFjY+WitQHmjmcGoLKwm+2LZZQPsEi4THnL
+          Hv8URIzJgsGCYLiNyC61CRmK8z9N/SwjxKQhaiYUFbP1QyOXhR3rOCh5LpIJfRVl
+          SlhX26Aq9Yobap8=
+          -----END CERTIFICATE-----
+          EOF
+          openssl x509 -in recipient.crt -noout -checkend 0
+      - name: Record scenes 0 to 0 once
+        id: take0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GPTSPANISH || secrets.GEMINI_API_KEY }}
+        run: python3 -I record_scenes.py 0 1
+      - name: Seal recordings for private review
+        if: always() && steps.take0.outcome != 'skipped' && hashFiles('take/*.wav') != ''
+        run: |
+          tar cf - -C take . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out voice0.cms recipient.crt
+          rm -r take
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('voice0.cms') != ''
+        with:
+          name: voice0
+          path: voice0.cms
+          compression-level: 0
+          retention-days: 3
