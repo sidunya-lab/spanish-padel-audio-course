@@ -267,8 +267,12 @@ def split_scene_by_alignment(
 # Основной проход: озвучить все недостающие русские фразы сценами
 # ---------------------------------------------------------------------------
 
-def chunk_phrases(phrases: List[str], size: int, max_chars: int = SCENE_MAX_CHARS) -> List[List[str]]:
+def chunk_phrases(phrases: List[str], size: int, max_chars: int = SCENE_MAX_CHARS,
+                  *, separate_intro: Optional[str] = None) -> List[List[str]]:
     scenes: List[List[str]] = []
+    if separate_intro and separate_intro in phrases:
+        scenes.append([separate_intro])
+        phrases = [p for p in phrases if p != separate_intro]
     cur: List[str] = []
     chars = 0
     for p in phrases:
@@ -292,6 +296,7 @@ def synth_ru_scenes(
     counter: QuotaCounter,
     scene_size: int = SCENE_SIZE_DEFAULT,
     rounds: int = 3,
+    separate_intro: Optional[str] = None,
     log: Callable[[str], None] = print,
 ) -> List[str]:
     """Озвучивает фразы из todo, кладёт результат в кэш. Возвращает фразы, не прошедшие проверку."""
@@ -300,7 +305,7 @@ def synth_ru_scenes(
     for rnd in range(1, rounds + 1):
         if not pending:
             break
-        scenes = chunk_phrases(pending, scene_size)
+        scenes = chunk_phrases(pending, scene_size, separate_intro=separate_intro)
         log(f"[SCENES] раунд {rnd}: фраз {len(pending)}, сцен {len(scenes)}, использовано запросов сегодня {counter.used}/{counter.budget}")
         next_pending: List[str] = []
         for si, scene in enumerate(scenes, 1):

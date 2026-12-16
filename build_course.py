@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Промышленный сборщик аудиокурса «Испанский для жизни и падела» (v4, по ТЗ от 16.11.2026).
+Сборщик аудиокурса «Испанский для падела» (v4).
 
 Выполняет полный цикл разделов 5–11 и 13 ТЗ:
 1. Парсинг сценариев DSL (`N`, `T`, `G`, `D`, `L`, `P`, `S`, `V`, `E`) и строгая проверка правил текста.
@@ -10,8 +10,8 @@
    автоматические интервальные возвраты без повтора служебных формул (>2 раз запрещено),
    самостоятельные ответы (пауза 2.5 с), «Живая речь» и концовка.
 3. Пофразовый синтез с контент-адресуемым SHA-256 кэшем:
-   - Русский: Gemini TTS API (`gemini-3.8-flash-tts`, резерв `gemini-2.5-flash-preview-tts`), голос `Charon`.
-   - Испанский (акцент Испании): Microsoft `edge-tts` (`es-ES-AlvaroNeural`, `es-ES-ArnauNeural`, `es-ES-ElviraNeural`)
+   - Русский: Gemini TTS API (`gemini-3.8-flash-tts`), голос `Charon`.
+   - Испанский (акцент Испании): Microsoft `edge-tts` (`es-ES-AlvaroNeural`, `es-ES-ElviraNeural`)
      либо Gemini TTS (переключается флагом `--es-provider`).
 4. Автоматический контроль качества каждого русского фрагмента распознаванием речи (`faster-whisper`):
    две метрики из раздела 11 ТЗ (доля 4-буквенных основ >= 0.87 + общее сходство строк >= 0.84),
@@ -68,6 +68,8 @@ DEFAULT_GEMINI_MODELS = [
     os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts"),
 ]
 DEFAULT_RU_VOICE = "Charon"
+COURSE_TITLE = "Испанский для падела"
+COURSE_IDENT = f"{COURSE_TITLE}. Сделано для Падел Амбассадора."
 
 EDGE_ES_VOICES = {
     "A": "es-ES-AlvaroNeural",   # Ученик + испанские эталоны и разбор (мужской, Испания)
@@ -451,7 +453,9 @@ def expand_chapter_to_segments(ch: ChapterDSL) -> List[Segment]:
     # 1. Заставка
     segs.append(Segment("es", "A", "+0%", "¡Hola, amigos!", 0.3, role_tag="intro"))
     lbl_spoken = spoken_label_for_chapter(ch.label)
-    intro_line = f"Создано для Падел Амбассадора. {lbl_spoken}. {ch.spoken_title}."
+    # Одна запись заставки для всего курса. Заголовок каждой главы идёт отдельно.
+    segs.append(Segment("ru", "RU", "+0%", COURSE_IDENT, 0.4, role_tag="intro"))
+    intro_line = f"{lbl_spoken}. {ch.spoken_title}."
     segs.extend(split_braced_text(intro_line, final_pause=0.6, role_tag="intro"))
 
     # 2. Цель главы
@@ -885,7 +889,7 @@ def build_combined_mp3_with_chapters(
             "\n".join(f"file '{p.resolve()}'" for _, p, _ in chapter_entries) + "\n",
             encoding="utf-8",
         )
-        ffmeta = [";FFMETADATA1", "title=Испанский для жизни и падела (полный курс)", "artist=Padel Ambassador"]
+        ffmeta = [";FFMETADATA1", f"title={COURSE_TITLE} (полный курс)", "artist=Padel Ambassador"]
         cursor_ms = 0
         for title, _, dur in chapter_entries:
             end_ms = cursor_ms + int(round(dur * 1000))
@@ -1023,6 +1027,13 @@ def run_pipeline(args: argparse.Namespace) -> None:
         return
 
     verifier = ASRVerifier(enabled=(not args.mock_tts and not args.skip_asr))
+    if args.ru_cache_only:
+        if not verifier.model or args.no_scenes:
+            raise RuntimeError("Для записи русских сцен необходимы Whisper и проверка ASR.")
+        if args.ru_voice != DEFAULT_RU_VOICE or DEFAULT_GEMINI_MODELS != ["gemini-3.8-flash-tts"]:
+            raise RuntimeError("Для этого режима нужны Charon и gemini-3.8-flash-tts.")
+        if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+            raise RuntimeError("Не задан ключ Gemini TTS.")
     flagged_ru: List[str] = []
     silence_anomalies_report: List[str] = []
     chapter_entries: List[Tuple[str, Path, float]] = []
@@ -1055,6 +1066,8 @@ def run_pipeline(args: argparse.Namespace) -> None:
                         verifier=verifier,
                         counter=counter,
                         scene_size=args.scene_size,
+                        separate_intro=COURSE_IDENT,
+                        rounds=1 if args.ru_cache_only else 3,
                     )
                 except scene_tts.QuotaStop as exc:
                     print(f"[STOP] {exc}")
@@ -1067,8 +1080,15 @@ def run_pipeline(args: argparse.Namespace) -> None:
                         print("[STOP] Готовые фразы сохранены в cache_wav, продолжение — следующим запуском.")
                         sys.exit(3)
                     raise
+                if left and args.ru_cache_only:
+                    print(f"[STOP] Нужна проверка {len(left)} реплик. Автоповтор отключён.")
+                    sys.exit(4)
                 if left:
                     print(f"[SCENES] после всех раундов не прошли проверку {len(left)} фраз — они будут озвучены отдельными запросами.")
+
+    if args.ru_cache_only:
+        print("[OK] Русские реплики готовы. Испанская озвучка и публикация не запускались.")
+        return
 
     with tempfile.TemporaryDirectory(prefix="padel_sil_") as sil_tmp:
         sil_dir = Path(sil_tmp)
@@ -1186,7 +1206,9 @@ def run_pipeline(args: argparse.Namespace) -> None:
         toc_lines = [
             "# Испанский для падела — оглавление и таймкоды (v4)",
             "",
-            "Русский голос — Gemini `Charon`, испанские голоса — `Álvaro`, `Arnau` и `Elvira` (акцент Испании).",
+            f"Русский голос — Gemini `{args.ru_voice}`. " + (
+                "Испанские голоса — `Álvaro` в двух тональностях и `Elvira` (акцент Испании)."
+                if args.es_provider == "edge" else "Испанские голоса — Gemini."),
             "",
             "| № | Глава | Начало в общем файле | Длительность |",
             "|---|---|---|---|",
@@ -1230,11 +1252,12 @@ def run_pipeline(args: argparse.Namespace) -> None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Сборщик аудиокурса «Испанский для жизни и падела» (v4)")
+    p = argparse.ArgumentParser(description=f"Сборщик аудиокурса «{COURSE_TITLE}» (v4)")
     p.add_argument("--project-dir", default=".", help="Корень репозитория курса")
     p.add_argument("--scripts-subdir", default="scripts_2026-11-17", help="Папка со сценариями DSL")
     p.add_argument("--out-dir", default="./dist_audio_v4", help="Папка готовых аудиофайлов")
     p.add_argument("--ru-voice", default=DEFAULT_RU_VOICE, help="Голос Gemini TTS для русского языка")
+    p.add_argument("--ru-cache-only", action="store_true", help="Записать только один проход русских сцен с ASR, без отдельных дублей, монтажа и выгрузки")
     p.add_argument("--es-provider", choices=["edge", "gemini"], default="edge", help="Движок испанских голосов")
     p.add_argument("--only-test", action="store_true", help="Собрать только 2-минутную тестовую главу")
     p.add_argument("--chapter", default="", help="Собрать один конкретный файл главы (например ch17.txt)")
