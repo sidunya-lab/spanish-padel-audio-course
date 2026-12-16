@@ -1,0 +1,20 @@
+name: Check course audio setup
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/ru-scene-splitting]
+    paths: ['.github/workflows/check_audio_setup.yml']
+permissions: {}
+jobs:
+  check-setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check for the TTS configuration without making API calls
+        env:
+          CONFIGURED: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          if [ "$CONFIGURED" != "true" ]; then
+            echo "::error::Configure the required TTS secret under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
