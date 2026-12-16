@@ -19,7 +19,19 @@ def run(first, end):
     if hashlib.sha256(plan).hexdigest() != MANIFEST:
         raise SystemExit('Plan mismatch')
     scenes = json.loads(plan)
-    if not 0 <= first < end <= len(scenes) == 88 or end - first > 10:
+    if len(scenes) != 88:
+        raise SystemExit('Unexpected manifest length')
+    # Take 88. Check phonetic spellings in one recording, retaining only the
+    # clearest reading for the shared ident. Editorial text is unchanged.
+    scenes.append([
+        'Испанский для па́-дела. Сделано для Па́-дел Амбассадо́ра.',
+        'Испанский для па́дэ́ла. Сделано для Па́дэ́л Амбассадо́ра.',
+        'Испанский для Падела. Сделано для Padel Ambassador’а.',
+        'Испанский для па́-дэ-ла. Сделано для Па́-дэл Амбассадора.',
+        'Испанский для па́дела. Сделано для Па́дел Амбассадора.',
+        'Испанский для па-дэла. Сделано для Па-дэл Амбассадора.',
+    ])
+    if not 0 <= first < end <= len(scenes) or end - first > 10:
         raise SystemExit('Invalid range')
     key = os.environ.pop('GEMINI_API_KEY', '').strip()
     if not key:
@@ -31,6 +43,8 @@ def run(first, end):
         # Pronunciation for the shared ident. Display the original spelling.
         if i == 0:
             prompt = 'Испанский для па́дэла.\n\nСделано для Па́дэл Амбассадо́ра.'
+        if i >= 88:
+            prompt = '\n<long pause>\n'.join(scenes[i])
         if len(prompt.encode()) > 4000:
             raise SystemExit('Text too long')
         body = json.dumps({"contents":[{"parts":[{"text":prompt}]}],
