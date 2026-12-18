@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${ELEVENLABS_API_KEY:-}" || { echo 'Missing ElevenLabs Actions secret.'; exit 1; }
-          python build_course.py --elevenlabs --elevenlabs-max-chars 4000 --chapter ch01.txt --out-dir "$RUNNER_TEMP/lesson01"
+          python build_course.py --elevenlabs --elevenlabs-max-chars 3800 --chapter ch01.txt --out-dir "$RUNNER_TEMP/lesson01"
       - name: Encrypt the audio, subtitle timing and QA report
         run: |
           set -euo pipefail
