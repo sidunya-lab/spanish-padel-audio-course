@@ -708,7 +708,17 @@ class ASRVerifier:
     def verify_ru(self, wav_path: Path, expected_text: str) -> Tuple[bool, str, float, float]:
         if not self.enabled or self.model is None:
             return True, expected_text, 1.0, 1.0
-        segments, _ = self.model.transcribe(str(wav_path), language="ru", beam_size=3)
+        # Decode the known WAV with FFmpeg; do not depend on the PyAV keyword API.
+        import numpy as np
+        decoded = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav_path), "-vn",
+             "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
+            check=True, capture_output=True, timeout=20,
+        ).stdout
+        samples = np.frombuffer(decoded, dtype="<f4").copy()
+        if samples.size == 0:
+            return False, "", 0.0, 0.0
+        segments, _ = self.model.transcribe(samples, language="ru", beam_size=3)
         rec_text = " ".join(s.text for s in segments).strip()
         p_rec, s_rat = score_asr_match(expected_text, rec_text)
         # Для очень коротких фраз (2–3 слова) смягчаем порог на числительных
