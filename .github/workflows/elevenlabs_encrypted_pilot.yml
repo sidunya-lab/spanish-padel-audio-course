@@ -1,0 +1,86 @@
+name: Encrypted ElevenLabs lesson 01 review
+on:
+  push:
+    branches: [elevenlabs-production]
+    paths: ['.github/workflows/elevenlabs_encrypted_pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: elevenlabs-lesson01-one-shot
+  cancel-in-progress: false
+jobs:
+  audio:
+    if: github.event_name == 'push' && github.repository == 'sidunya-lab/spanish-padel-audio-course' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare audio tools
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python -m pip install 'faster-whisper==1.2.1'
+          python -m py_compile build_course.py eleven_tts.py
+          if grep -Eq '^(D|V) F\|' scripts_2026-11-17/ch01.txt; then
+            echo 'Unexpected female speaker in this single-chapter pilot.'
+            exit 1
+          fi
+      - name: Generate one chapter through ElevenLabs
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_RU: h3BAqzEON9FukwNT9K05
+          ELEVENLABS_VOICE_A: j1FA2WmkBpQd2hSw1caE
+          ELEVENLABS_VOICE_M: j41pQugxGaKleSQLIyG2
+          ELEVENLABS_VOICE_F: j1FA2WmkBpQd2hSw1caE
+        run: |
+          set -euo pipefail
+          test -n "${ELEVENLABS_API_KEY:-}" || { echo 'Missing ElevenLabs Actions secret.'; exit 1; }
+          python build_course.py --elevenlabs --elevenlabs-max-chars 4000 --chapter ch01.txt --out-dir "$RUNNER_TEMP/lesson01"
+      - name: Encrypt the audio, subtitle timing and QA report
+        run: |
+          set -euo pipefail
+          recipient="$RUNNER_TEMP/recipient.pem"
+          cat > "$recipient" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEIzCCAougAwIBAgIUBdjn8PkyvCVo24hM3ANNjLH9KBEwDQYJKoZIhvcNAQEL
+          BQAwITEfMB0GA1UEAwwWUGFkZWwgTGVzc29uIDAxIFJldmlldzAeFw0yNjEyMTgx
+          MjA5MThaFw0yNzAxMDExMjA5MThaMCExHzAdBgNVBAMMFlBhZGVsIExlc3NvbiAw
+          MSBSZXZpZXcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDDQ+N7mjpT
+          zmw0Ub/kN2RDMSf2deAXsKvEKTZ+gxYv6b8nOcpmSsxTdryEColN73OHZy7941Zj
+          W9zA0cXDFkCTJvoYjTV/Gl7DM32S1W6CMPtJe5TDnFQIDReVOmH7q5N0OOTlqqZt
+          NaWdF+C5NpVbByTLPrlSWWZx3Izq6YRccSepIWLuQWTNC/39ZGITlr0eQUaxKmS8
+          oO0Eo3tSvA4NDoTm+4P1+Kvp7NkhYuUjKI5ozFrKnYgXQsnE5AIgZgDPRmWHQuDT
+          7nimW/Q9Tpjia4x5FZw37AyVakWVScXT6Ff+GbDN632BuxX0IghMELyeCc6bxY1B
+          h7r6DCCR4xJhybvMK5j/JY3KWzBzCbFGVofoHzTkdjt3R0y+9QjOO46TA/PZlSkU
+          JtdR92GU4it+m2nRw18VF3sYieBVmzulKubns4u/h9kJhhQ42StJnvP2TDCcQdtC
+          OQrxUwsdhr4BhI/iujmOC+tzN2wSKbDDl35XszQmHkd9g1ZiKJAzY9UCAwEAAaNT
+          MFEwHQYDVR0OBBYEFJnLb59QO8Qjv2ke25hb2LumMfvrMB8GA1UdIwQYMBaAFJnL
+          b59QO8Qjv2ke25hb2LumMfvrMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQEL
+          BQADggGBALYOhErMtHf6QhwN3sSaoqpHAHlY1jf4qSA7o7h3NxI5FmWYBQEpDzGJ
+          GajW2Kq/Og6/CAKs/GGMe3zBuO1KT5Ex6JASn7RGtdrZO3Oc2ScFG0WBJB4wq8HI
+          OHJb6D2iQYCL6u1ihj8tDxHNA86KE8gxD2ObPSVwEDU1C0lJbvMl313UTBC/3stE
+          hZ4wrqnkZOLy0TRhOcBg6uj/2ANONSLChOviQfcnp1b9aWcRqWZ8RgOTkh7SRrgf
+          y+t4afzrwWUXzkWPnkGz2Dd2IbPfFRirII+kyRtYF476RsyOcpJ1QtPbxKCrvI+T
+          fXDhMnWw3W6Xh3R+FHDs2/1BU3gR82sif1nSM1+wFDv1TRE4i8gOmnB9I2frUxJi
+          Dkdfk0qoSCNmLpK3tGGt1Cj5wEQ6qCHEFwJZJwh3+DJSghl0+e8WUP/NMJa+EDcO
+          f0v37s0GUG5UIlpGcw/EapPfg3qV8wPoHbq/5Mz9SoP41Vgy75sbOFwlcDcm+grJ
+          e0hjtUjKrA==
+          -----END CERTIFICATE-----
+          CERT
+          out="$RUNNER_TEMP/lesson01"
+          test "$(find "$out/chapters" -maxdepth 1 -name '*.mp3' -type f | wc -l)" -eq 1
+          test "$(find "$out/chapters" -maxdepth 1 -name '*.timing.json' -type f | wc -l)" -eq 1
+          tar -C "$out" -czf - chapters QA_report.md | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$RUNNER_TEMP/lesson-01.cms" "$recipient"
+          test -s "$RUNNER_TEMP/lesson-01.cms"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lesson-01-encrypted-review
+          path: ${{ runner.temp }}/lesson-01.cms
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
