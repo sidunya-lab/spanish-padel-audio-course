@@ -28,10 +28,21 @@ ceiling = 86000
 base = Path(os.environ.get("RUNNER_TEMP", "temp")) / "padel_takes"
 cache = base / "cache"
 api = "https://api.elevenlabs.io/v1/"
+def ceiling_now():
+    # Respect the included character allowance. A full credit per character
+    # (or unknown conversion) is handled conservatively.
+    samples = [p for p in base.glob("cost-*.json")]
+    if samples:
+        data=[json.loads(p.read_text()) for p in samples]
+        length=sum(x[0] for x in data)
+        charged=sum(x[1] for x in data)
+        if length >= 2700 and 0 < charged <= length * .42:
+            return 49645
+    return 5957
 def safe_remaining():
     # Character reservations persist across all recording steps on one runner.
     pointer = base/"reserved.txt"
-    return 20000 - (int(pointer.read_text()) if pointer.exists() else 0)
+    return ceiling_now() - (int(pointer.read_text()) if pointer.exists() else 0)
 def key(s):
     source = [s.lang, voices[s.voice_key], s.text, model]
     return hashlib.sha256(json.dumps(source,ensure_ascii=False).encode()).hexdigest()
@@ -74,6 +85,13 @@ def synth(s):
             if len(b)<128 or len(b)>8*1024*1024 or not (b.startswith(b"ID3") or b[0]==255):
                 raise RuntimeError("No valid MP3 received")
             (cache/key(s)).write_bytes(b)
+            # No identifiers, credentials or account data are logged.
+            try:
+                cost=float(res.headers.get("character-cost"))
+                if 0 <= cost <= len(s.text)*3:
+                    (base/f"cost-{key(s)}.json").write_text(json.dumps([len(s.text),cost]))
+            except (TypeError, ValueError):
+                pass
             return
         except HTTPError as ex:
             if ex.code==429 and delay:
@@ -100,10 +118,11 @@ def main(start,end,check):
         ss=segments(i)
         todo={key(s):s for s in ss if not (cache/key(s)).exists()}
         needed=sum(len(s.text) for s in todo.values())
+        assert start>=9
         left = safe_remaining()
         if left < needed:
             raise SystemExit("Recording allowance exhausted before next complete chapter.")
-        (base/"reserved.txt").write_text(str(20000 - left + needed))
+        (base/"reserved.txt").write_text(str(ceiling_now() - left + needed))
         print(f"Recording {i:02} ({len(todo)} new takes)",flush=True)
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -113,5 +132,7 @@ def main(start,end,check):
         finally:
             save_package(i,ss)
         print(f"Complete: {i:02}",flush=True)
+        if i==9:
+            print("Rate checked:", "reduced" if ceiling_now()>5957 else "standard or unknown",flush=True)
 if __name__ == "__main__":
     main(int(sys.argv[1]),int(sys.argv[2]),"--check" in sys.argv)
