@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-MODEL = "eleven_flash_v2_5"
+MODEL = "eleven_v4"
 
 def voices():
     options = {role: os.getenv("ELEVENLABS_VOICE_" + role, "").strip()
@@ -34,8 +34,7 @@ class Speech:
         self.used += len(text)
         speed = max(0.7, min(1.2, 1 + int(rate.rstrip("%") or "0") / 100))
         data = json.dumps({"text": text, "model_id": MODEL, "language_code": lang,
-                           "voice_settings": {"stability": 0.55, "similarity_boost": 0.75,
-                                              "speed": speed}}).encode()
+                           "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode()
         req = Request("https://api.elevenlabs.io/v1/text-to-speech/" + voice
                       + "?output_format=mp3_44100_128", data=data,
                       headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"],
@@ -51,5 +50,5 @@ class Speech:
             src = Path(tmp) / "speech.mp3"
             src.write_bytes(audio)
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src),
-                            "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(out_wav)],
+                            "-af", f"atempo={speed:.2f}", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(out_wav)],
                            check=True, capture_output=True, timeout=30)
