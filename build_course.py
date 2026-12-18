@@ -444,7 +444,7 @@ def spoken_label_for_chapter(label: str) -> str:
     return label
 
 
-def expand_chapter_to_segments(ch: ChapterDSL) -> List[Segment]:
+def expand_chapter_to_segments(ch: ChapterDSL, *, concise_narration: bool = False) -> List[Segment]:
     """Разворачивает DSL главы в точную последовательность аудиофрагментов и пауз (разделы 5 и 8 ТЗ)."""
     segs: List[Segment] = []
 
@@ -458,9 +458,12 @@ def expand_chapter_to_segments(ch: ChapterDSL) -> List[Segment]:
     if ch.goal:
         segs.extend(split_braced_text(ch.goal, final_pause=0.7, role_tag="goal"))
 
-    # 3. Вступительный диалог
+    # 3. Вступительный диалог. В новой озвучке объясняем формат лишь в первой главе.
+    first_lesson = ch.source_path.stem == "ch01"
     if ch.dialog:
-        segs.append(Segment("ru", "RU", "+0%", "Сначала послушай разговор. Пока просто слушай.", 0.5, role_tag="dialog_intro"))
+        if not concise_narration or first_lesson:
+            intro = "Начнём с разговора на корте." if concise_narration else "Сначала послушай разговор. Пока просто слушай."
+            segs.append(Segment("ru", "RU", "+0%", intro, 0.5, role_tag="dialog_intro"))
         for i, (spk, line) in enumerate(ch.dialog):
             pause = 0.8 if i == len(ch.dialog) - 1 else 0.35
             segs.append(Segment("es", spk, "+0%", line, pause, role_tag="dialog", include_in_shadowing=True))
@@ -486,6 +489,8 @@ def expand_chapter_to_segments(ch: ChapterDSL) -> List[Segment]:
         # iv. Разбор с конца (чередуем 5 вариантов, ни один не чаще 2 раз за главу)
         prompt = DRILL_PROMPTS[drill_idx % len(DRILL_PROMPTS)]
         drill_idx += 1
+        if concise_narration:
+            prompt = "Соберём фразу с конца: сначала короткий кусочек, потом целиком." if first_lesson and p_idx == 0 else None
         if prompt is not None:
             segs.append(Segment("ru", "RU", "+0%", prompt, 0.3, role_tag="drill_prompt"))
 
@@ -507,6 +512,12 @@ def expand_chapter_to_segments(ch: ChapterDSL) -> List[Segment]:
                 tpl = RECALL_TEMPLATES[recall_idx % len(RECALL_TEMPLATES)]
                 recall_idx += 1
                 recall_ru = tpl.format(q=prev_item.ru_recall)
+                if concise_narration:
+                    q = prev_item.ru_recall.strip()
+                    if q:
+                        cue = q[0].upper() + q[1:].rstrip(".?!")
+                        end = "?" if prev_item.es.rstrip().endswith("?") else "."
+                        recall_ru = f"Теперь попробуй сказать по памяти: {cue}{end}" if first_lesson and recall_idx == 1 else f"{cue}{end}"
                 segs.append(Segment("ru", "RU", "+0%", recall_ru, 1.8, role_tag="recall_prompt"))
                 segs.append(Segment("es", "A", "+0%", prev_item.es, 0.6, role_tag="recall_answer"))
 
@@ -517,16 +528,10 @@ def expand_chapter_to_segments(ch: ChapterDSL) -> List[Segment]:
 
     # 8. Живая речь
     if ch.live_speech:
-        segs.append(
-            Segment(
-                "ru",
-                "RU",
-                "+0%",
-                "Теперь живая речь — так это звучит в клубе в обычном темпе. Лови знакомые слова.",
-                0.5,
-                role_tag="live_intro",
-            )
-        )
+        if not concise_narration or first_lesson:
+            intro = ("А вот как это звучит в обычном темпе." if concise_narration
+                     else "Теперь живая речь — так это звучит в клубе в обычном темпе. Лови знакомые слова.")
+            segs.append(Segment("ru", "RU", "+0%", intro, 0.5, role_tag="live_intro"))
         for spk, es_live, ru_sum in ch.live_speech:
             segs.append(Segment("es", spk, "+0%", es_live, 0.6, role_tag="live_es", include_in_shadowing=True))
             segs.extend(split_braced_text(ru_sum, final_pause=0.7, role_tag="live_ru"))
@@ -993,7 +998,7 @@ def run_pipeline(args: argparse.Namespace) -> None:
     homograph_hits: List[str] = []
 
     for ch in parsed_chapters:
-        segs = expand_chapter_to_segments(ch)
+        segs = expand_chapter_to_segments(ch, concise_narration=args.elevenlabs)
         ru_c = sum(1 for s in segs if s.lang == "ru")
         es_c = sum(1 for s in segs if s.lang == "es")
         total_ru_segs += ru_c
@@ -1083,7 +1088,7 @@ def run_pipeline(args: argparse.Namespace) -> None:
             return silence_cache[ms]
 
         for ch in parsed_chapters:
-            segs = expand_chapter_to_segments(ch)
+            segs = expand_chapter_to_segments(ch, concise_narration=args.elevenlabs)
             out_name = chapter_output_filename(ch)
             out_mp3 = chapters_out_dir / out_name
             print(f"[BUILD] {out_name} ({len(segs)} фрагментов)...")
