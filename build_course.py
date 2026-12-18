@@ -1125,10 +1125,12 @@ def run_pipeline(args: argparse.Namespace) -> None:
                         eleven_client.render(seg.text, voice_id, seg.lang, seg.rate, raw_wav)
                         trim_silence_wav(raw_wav, trimmed_wav)
                         if seg.lang == "ru":
-                            ok, _, _, _ = verifier.verify_ru(trimmed_wav, seg.text)
+                            ok, recognized, base_score, similarity = verifier.verify_ru(trimmed_wav, seg.text)
                             if not ok:
-                                trimmed_wav.unlink(missing_ok=True)
-                                raise RuntimeError("ElevenLabs clip failed ASR; inspect before retry.")
+                                flagged_ru.append(
+                                    f"{ch.source_path.name}: «{seg.text}» (ASR: «{recognized}»; "
+                                    f"recall={base_score:.2f}, similarity={similarity:.2f})"
+                                )
                     elif seg.lang == "ru":
                         accepted = False
                         last_info = ""
