@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   voice:
-    if: github.repository == 'sidunya-lab/spanish-padel-audio-course' && github.event.before == 'e242ba83199981bb45c92f3781e8242a1815072c' && github.run_attempt == 1
+    if: github.repository == 'sidunya-lab/spanish-padel-audio-course' && github.event.before == 'ca666597e38e8612debda0e546b56f6fd5f4c015' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -19,48 +19,87 @@ jobs:
           persist-credentials: false
       - name: Verify chapter count and limits
         run: /usr/bin/python3 record_course.py 1 26 --check
-      - name: Record 1 to 2
+      - name: Record 1 to 1
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-        run: /usr/bin/python3 -u record_course.py 1 2
-      - name: Save private takes 1 to 2
+        run: /usr/bin/python3 -u record_course.py 1 1
+      - name: Save private takes 1 to 1
         if: always() && hashFiles('record_course.py') != '' && (success() || failure())
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: course-1-2
+          name: course-1-1
           path: |
             ${{ runner.temp }}/padel_takes/lesson-01.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 2 to 2
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 2 2
+      - name: Save private takes 2 to 2
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-2-2
+          path: |
             ${{ runner.temp }}/padel_takes/lesson-02.bin
           if-no-files-found: ignore
           retention-days: 14
           compression-level: 0
-      - name: Record 3 to 4
+      - name: Record 3 to 3
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-        run: /usr/bin/python3 -u record_course.py 3 4
-      - name: Save private takes 3 to 4
+        run: /usr/bin/python3 -u record_course.py 3 3
+      - name: Save private takes 3 to 3
         if: always() && hashFiles('record_course.py') != '' && (success() || failure())
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: course-3-4
+          name: course-3-3
           path: |
             ${{ runner.temp }}/padel_takes/lesson-03.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 4 to 4
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 4 4
+      - name: Save private takes 4 to 4
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-4-4
+          path: |
             ${{ runner.temp }}/padel_takes/lesson-04.bin
           if-no-files-found: ignore
           retention-days: 14
           compression-level: 0
-      - name: Record 5 to 8
+      - name: Record 5 to 6
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-        run: /usr/bin/python3 -u record_course.py 5 8
-      - name: Save private takes 5 to 8
+        run: /usr/bin/python3 -u record_course.py 5 6
+      - name: Save private takes 5 to 6
         if: always() && hashFiles('record_course.py') != '' && (success() || failure())
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: course-5-8
+          name: course-5-6
           path: |
             ${{ runner.temp }}/padel_takes/lesson-05.bin
             ${{ runner.temp }}/padel_takes/lesson-06.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 7 to 8
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 7 8
+      - name: Save private takes 7 to 8
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-7-8
+          path: |
             ${{ runner.temp }}/padel_takes/lesson-07.bin
             ${{ runner.temp }}/padel_takes/lesson-08.bin
           if-no-files-found: ignore
