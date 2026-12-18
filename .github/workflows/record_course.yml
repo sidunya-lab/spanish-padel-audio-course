@@ -1,0 +1,151 @@
+name: Spanish padel · ElevenLabs recording
+on:
+  push:
+    branches: [elevenlabs-production]
+    paths: ['.github/workflows/record_course.yml']
+permissions:
+  contents: read
+concurrency:
+  group: padel-record-once
+  cancel-in-progress: false
+jobs:
+  voice:
+    if: github.repository == 'sidunya-lab/spanish-padel-audio-course' && github.event.before == 'e242ba83199981bb45c92f3781e8242a1815072c' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify chapter count and limits
+        run: /usr/bin/python3 record_course.py 1 26 --check
+      - name: Record 1 to 2
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 1 2
+      - name: Save private takes 1 to 2
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-1-2
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-01.bin
+            ${{ runner.temp }}/padel_takes/lesson-02.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 3 to 4
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 3 4
+      - name: Save private takes 3 to 4
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-3-4
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-03.bin
+            ${{ runner.temp }}/padel_takes/lesson-04.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 5 to 8
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 5 8
+      - name: Save private takes 5 to 8
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-5-8
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-05.bin
+            ${{ runner.temp }}/padel_takes/lesson-06.bin
+            ${{ runner.temp }}/padel_takes/lesson-07.bin
+            ${{ runner.temp }}/padel_takes/lesson-08.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 9 to 12
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 9 12
+      - name: Save private takes 9 to 12
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-9-12
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-09.bin
+            ${{ runner.temp }}/padel_takes/lesson-10.bin
+            ${{ runner.temp }}/padel_takes/lesson-11.bin
+            ${{ runner.temp }}/padel_takes/lesson-12.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 13 to 16
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 13 16
+      - name: Save private takes 13 to 16
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-13-16
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-13.bin
+            ${{ runner.temp }}/padel_takes/lesson-14.bin
+            ${{ runner.temp }}/padel_takes/lesson-15.bin
+            ${{ runner.temp }}/padel_takes/lesson-16.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 17 to 20
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 17 20
+      - name: Save private takes 17 to 20
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-17-20
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-17.bin
+            ${{ runner.temp }}/padel_takes/lesson-18.bin
+            ${{ runner.temp }}/padel_takes/lesson-19.bin
+            ${{ runner.temp }}/padel_takes/lesson-20.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 21 to 23
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 21 23
+      - name: Save private takes 21 to 23
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-21-23
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-21.bin
+            ${{ runner.temp }}/padel_takes/lesson-22.bin
+            ${{ runner.temp }}/padel_takes/lesson-23.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
+      - name: Record 24 to 26
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: /usr/bin/python3 -u record_course.py 24 26
+      - name: Save private takes 24 to 26
+        if: always() && hashFiles('record_course.py') != '' && (success() || failure())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: course-24-26
+          path: |
+            ${{ runner.temp }}/padel_takes/lesson-24.bin
+            ${{ runner.temp }}/padel_takes/lesson-25.bin
+            ${{ runner.temp }}/padel_takes/lesson-26.bin
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
