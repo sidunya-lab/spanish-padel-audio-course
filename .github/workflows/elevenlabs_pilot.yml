@@ -1,0 +1,51 @@
+name: ElevenLabs pilot (no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      ru:
+        description: Russian narrator voice ID
+        required: true
+        type: string
+      es_a:
+        description: Peninsular Spanish narrator voice ID
+        required: true
+        type: string
+      es_f:
+        description: Peninsular Spanish female voice ID
+        required: true
+        type: string
+      es_m:
+        description: Peninsular Spanish male voice ID
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python -m pip install -r requirements.txt
+      - name: Build only lesson 01
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_RU: ${{ inputs.ru }}
+          ELEVENLABS_VOICE_A: ${{ inputs.es_a }}
+          ELEVENLABS_VOICE_F: ${{ inputs.es_f }}
+          ELEVENLABS_VOICE_M: ${{ inputs.es_m }}
+        run: python build_course.py --elevenlabs --elevenlabs-max-chars 4000 --chapter ch01.txt --out-dir ./eleven-pilot
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elevenlabs-lesson-01-pilot
+          path: eleven-pilot/
+          if-no-files-found: error
+          retention-days: 7
