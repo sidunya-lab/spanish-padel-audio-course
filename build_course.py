@@ -967,7 +967,8 @@ def chapter_output_filename(ch: ChapterDSL) -> str:
 def run_pipeline(args: argparse.Namespace) -> None:
     base_dir = Path(args.project_dir).resolve()
     scripts_dir = base_dir / args.scripts_subdir
-    cache_dir = base_dir / "cache_wav"
+    eleven = args.elevenlabs and not args.mock_tts
+    cache_dir = base_dir / ("cache_wav_elevenlabs" if eleven else "cache_wav")
     dist_dir = Path(args.out_dir).resolve()
     chapters_out_dir = dist_dir / "chapters"
     shadow_out_dir = dist_dir / "shadowing"
@@ -982,7 +983,9 @@ def run_pipeline(args: argparse.Namespace) -> None:
     elif args.chapter:
         dsl_paths = [scripts_dir / args.chapter]
     else:
-        dsl_paths = sorted(scripts_dir.glob("*.txt"))
+        dsl_paths = sorted(scripts_dir.glob("ch[0-9][0-9].txt" if args.elevenlabs else "*.txt"))
+        if args.elevenlabs:
+            dsl_paths = [p for p in dsl_paths if 1 <= int(p.stem[2:]) <= 26]
 
     parsed_chapters = [parse_dsl(p) for p in dsl_paths]
     total_ru_segs = 0
@@ -1014,13 +1017,17 @@ def run_pipeline(args: argparse.Namespace) -> None:
         print(f"  Фраз со словами двойного ударения на контроле: {len(homograph_hits)}")
         return
 
+    if eleven:
+        from eleven_tts import MODEL, Speech, voices
+        eleven_voices = voices()
+        eleven_client = Speech(args.elevenlabs_max_chars)
     verifier = ASRVerifier(enabled=(not args.mock_tts and not args.skip_asr))
     flagged_ru: List[str] = []
     silence_anomalies_report: List[str] = []
     chapter_entries: List[Tuple[str, Path, float]] = []
 
     counter = None
-    if not args.mock_tts:
+    if not args.mock_tts and not eleven:
         import scene_tts
         if os.environ.get('SCENE_DEBUG'):
             scene_tts.DEBUG_DIR = base_dir / 'scene_debug'
@@ -1088,6 +1095,9 @@ def run_pipeline(args: argparse.Namespace) -> None:
                 if args.mock_tts:
                     provider = "mock"
                     voice_id = f"mock_{seg.voice_key}"
+                elif eleven:
+                    provider = "elevenlabs:" + MODEL
+                    voice_id = eleven_voices["RU" if seg.lang == "ru" else seg.voice_key]
                 elif seg.lang == "ru":
                     provider = "gemini"
                     voice_id = args.ru_voice
@@ -1104,6 +1114,14 @@ def run_pipeline(args: argparse.Namespace) -> None:
                     if args.mock_tts:
                         generate_mock_wav(raw_wav, seg.text, seg.lang, seg.rate)
                         trim_silence_wav(raw_wav, trimmed_wav)
+                    elif eleven:
+                        eleven_client.render(seg.text, voice_id, seg.lang, seg.rate, raw_wav)
+                        trim_silence_wav(raw_wav, trimmed_wav)
+                        if seg.lang == "ru":
+                            ok, _, _, _ = verifier.verify_ru(trimmed_wav, seg.text)
+                            if not ok:
+                                trimmed_wav.unlink(missing_ok=True)
+                                raise RuntimeError("ElevenLabs clip failed ASR; inspect before retry.")
                     elif seg.lang == "ru":
                         accepted = False
                         last_info = ""
@@ -1179,7 +1197,7 @@ def run_pipeline(args: argparse.Namespace) -> None:
         toc_lines = [
             "# Испанский для падела — оглавление и таймкоды (v4)",
             "",
-            "Русский голос — Gemini `Charon`, испанские голоса — `Álvaro`, `Arnau` и `Elvira` (акцент Испании).",
+            ("Озвучка ElevenLabs (RU и ES)." if eleven else "Русский голос Gemini; испанский голос согласно настройкам."),
             "",
             "| № | Глава | Начало в общем файле | Длительность |",
             "|---|---|---|---|",
@@ -1214,7 +1232,7 @@ def run_pipeline(args: argparse.Namespace) -> None:
         qa_lines.extend(f"- {item}" for item in silence_anomalies_report)
     (dist_dir / "QA_report.md").write_text("\n".join(qa_lines) + "\n", encoding="utf-8")
 
-    if not args.mock_tts:
+    if not args.mock_tts and not eleven:
         copied = copy_to_cloud_folders(dist_dir)
         if copied:
             print("[CLOUD SYNC] Файлы автоматически скопированы в:", copied)
@@ -1229,6 +1247,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--out-dir", default="./dist_audio_v4", help="Папка готовых аудиофайлов")
     p.add_argument("--ru-voice", default=DEFAULT_RU_VOICE, help="Голос Gemini TTS для русского языка")
     p.add_argument("--es-provider", choices=["edge", "gemini"], default="edge", help="Движок испанских голосов")
+    p.add_argument("--elevenlabs", action="store_true")
+    p.add_argument("--elevenlabs-max-chars", type=int, default=4000)
     p.add_argument("--only-test", action="store_true", help="Собрать только 2-минутную тестовую главу")
     p.add_argument("--chapter", default="", help="Собрать один конкретный файл главы (например ch17.txt)")
     p.add_argument("--with-shadowing", action="store_true", default=True, help="Генерировать дорожки Режима Тень")
