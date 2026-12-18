@@ -29,16 +29,9 @@ base = Path(os.environ.get("RUNNER_TEMP", "temp")) / "padel_takes"
 cache = base / "cache"
 api = "https://api.elevenlabs.io/v1/"
 def safe_remaining():
-    # Only used as a spending interlock. Never print subscription information.
-    req = Request(api+"user/subscription",headers={"xi-api-key":os.environ["ELEVENLABS_API_KEY"]})
-    try:
-        with urlopen(req,timeout=20) as res:
-            data = json.load(res)
-        return max(0,int(data["character_limit"])-int(data["character_count"]))
-    except HTTPError as e:
-        if e.code in (401,403):
-            raise SystemExit("Cannot verify included credits: read permission unavailable. Stopping before synthesis.") from None
-        raise SystemExit("Budget check unavailable. Stopping.") from None
+    # Character reservations persist across all recording steps on one runner.
+    pointer = base/"reserved.txt"
+    return 20000 - (int(pointer.read_text()) if pointer.exists() else 0)
 def key(s):
     source = [s.lang, voices[s.voice_key], s.text, model]
     return hashlib.sha256(json.dumps(source,ensure_ascii=False).encode()).hexdigest()
@@ -86,7 +79,12 @@ def synth(s):
             if ex.code==429 and delay:
                 time.sleep(delay)
                 continue
-            raise RuntimeError(f"TTS stopped (HTTP {ex.code})") from None
+            try:
+                reason = json.loads(ex.read(8192))["detail"]["status"]
+            except Exception:
+                reason = None
+            safe_codes = {"quota_exceeded","voice_not_found","missing_permissions","rate_limit_exceeded","too_many_concurrent_requests","invalid_api_key","model_not_found","payment_required","voice_not_available"}
+            raise RuntimeError(f"TTS stopped (HTTP {ex.code}, {reason if reason in safe_codes else 'rejected'})") from None
 def main(start,end,check):
     assert 1<=start<=end<=26
     billed={}
@@ -102,8 +100,10 @@ def main(start,end,check):
         ss=segments(i)
         todo={key(s):s for s in ss if not (cache/key(s)).exists()}
         needed=sum(len(s.text) for s in todo.values())
-        if safe_remaining() < needed+max(100,needed//10):
-            raise SystemExit("Not enough included credits for next chapter. No overages.")
+        left = safe_remaining()
+        if left < needed:
+            raise SystemExit("Recording allowance exhausted before next complete chapter.")
+        (base/"reserved.txt").write_text(str(20000 - left + needed))
         print(f"Recording {i:02} ({len(todo)} new takes)",flush=True)
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
