@@ -1095,6 +1095,8 @@ def run_pipeline(args: argparse.Namespace) -> None:
 
             wav_seq: List[Path] = []
             shadow_seq: List[Path] = []
+            timeline = []
+            elapsed_ms = 0
 
             for seg in segs:
                 if args.mock_tts:
@@ -1167,8 +1169,18 @@ def run_pipeline(args: argparse.Namespace) -> None:
                     pause_s = float(seg.pause_after)
 
                 wav_seq.append(trimmed_wav)
-                if pause_s > 0.02:
-                    wav_seq.append(get_silence_file(pause_s))
+                gap_ms = int(round(pause_s * 1000)) if pause_s > 0.02 else 0
+                if gap_ms:
+                    wav_seq.append(get_silence_file(gap_ms / 1000.0))
+                if args.elevenlabs:
+                    start_ms = int(round(elapsed_ms))
+                    end_ms = int(round(elapsed_ms + dur * 1000))
+                    timeline.append({
+                        "start_ms": start_ms, "speech_end_ms": end_ms,
+                        "end_ms": end_ms + gap_ms, "pause_after_ms": gap_ms,
+                        "language": seg.lang, "role": seg.role_tag, "text": seg.text,
+                    })
+                    elapsed_ms += dur * 1000 + gap_ms
 
                 if args.with_shadowing and seg.include_in_shadowing:
                     sh_pause = min(1.6, max(0.75, dur * 1.05 + 0.3))
@@ -1176,6 +1188,13 @@ def run_pipeline(args: argparse.Namespace) -> None:
                     shadow_seq.append(get_silence_file(sh_pause))
 
             mp3_dur = concat_and_master_mp3(wav_seq, out_mp3)
+            if args.elevenlabs:
+                timeline_path = out_mp3.with_suffix(".timing.json")
+                timeline_path.write_text(json.dumps({
+                    "schema": 1, "chapter": ch.label, "title": ch.display_title,
+                    "audio": out_mp3.name, "audio_duration_ms": round(mp3_dur * 1000),
+                    "segments": timeline,
+                }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             chapter_entries.append((f"{ch.label}. {ch.display_title}", out_mp3, mp3_dur))
 
             anomalies = detect_unexpected_silences(out_mp3, expected_situation_count=len(ch.situations))
